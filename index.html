@@ -59,7 +59,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 @media(max-width:600px){.prog{grid-template-columns:minmax(0,1fr)}table{font-size:13px}}
 @media print{header,nav,.foot,#impbox,.note:not(.rep .note),#copyrel{display:none!important}body{background:#fff;color:#000}.band{padding:0}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
-</style><style>header.band{padding-top:calc(env(safe-area-inset-top) + clamp(24px,4vw,56px))!important}@media(max-width:899px){body.st-on header.band{padding-top:calc(env(safe-area-inset-top) + 12px)!important}}#shlg{top:env(safe-area-inset-top)!important}</style></head><body>
+</style><style>[hidden]:not([hidden=until-found i]){display:none!important}header.band{padding-top:calc(env(safe-area-inset-top) + clamp(24px,4vw,56px))!important}@media(max-width:899px){body.st-on header.band{padding-top:calc(env(safe-area-inset-top) + 12px)!important}}#shlg{top:env(safe-area-inset-top)!important}</style></head><body>
 <header class="band"><div class="wrap">
 <h1>Estudar inglês e espanhol</h1>
 <p>Vocabulário, frases, verbos, quizzes e um tutor de 90 dias. Seu progresso fica salvo neste aparelho.</p>
@@ -799,5 +799,53 @@ if(t){renderTut();history.replaceState(null,'','#tutor')}else if(e){renderStudy(
 sw.addEventListener('click',e=>{if(e.target.id==='goE')view('esp');if(e.target.id==='goI')view('eng');if(e.target.id==='goT')view('tut')});
 hdr.prepend(sw);if(location.hash==='#espanhol')view('esp');else if(location.hash==='#tutor')view('tut');else view('eng');
 }
-</script><script>if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
+</script><script>/* Sincronização com login (Supabase) — só no app */
+(function(){
+const SB_URL='https://gjjnsrsytuuvmgvvmzcn.supabase.co',SB_KEY='sb_publishable_mZ4-sc4kxt-Dl7NU1R4Bcg_aqBdwfVm';
+const MK='rmsync-meta',isK=k=>typeof k==='string'&&k.startsWith('rm-');
+let meta={};try{meta=JSON.parse(localStorage.getItem(MK)||'{}')}catch(e){}
+const saveMeta=()=>{try{_set.call(localStorage,MK,JSON.stringify(meta))}catch(e){}};
+const _set=Storage.prototype.setItem,_rem=Storage.prototype.removeItem;
+let dirtyT=null,applying=false;
+Storage.prototype.setItem=function(k,v){_set.call(this,k,v);if(this===localStorage&&isK(k)&&!applying){meta[k]=Date.now();saveMeta();schedule()}};
+Storage.prototype.removeItem=function(k){_rem.call(this,k);if(this===localStorage&&isK(k)&&!applying){meta[k]=Date.now();saveMeta();schedule()}};
+let sb=null,user=null,last=localStorage.getItem('rmsync-last')||'';
+function loadLib(){return new Promise((ok,no)=>{if(window.supabase)return ok();const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+async function init(){try{await loadLib();sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'sbauth-curso'}});const {data}=await sb.auth.getSession();user=data.session&&data.session.user;paint();if(user)await sync(true)}catch(e){paint('Sem conexão com o servidor de sincronização.')}}
+function snapshot(){const d={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(isK(k))d[k]={v:localStorage.getItem(k),t:meta[k]||0}}Object.keys(meta).forEach(k=>{if(!(k in d))d[k]={v:null,t:meta[k]}});return d}
+async function sync(first){if(!sb||!user)return;try{const {data:row,error}=await sb.from('progress').select('data').eq('user_id',user.id).maybeSingle();if(error)throw error;const remote=(row&&row.data)||{};const local=snapshot();let changed=false;applying=true;
+Object.keys(remote).forEach(k=>{const r=remote[k],l=local[k];if(!isK(k)||!r)return;if(!l||(r.t||0)>(l.t||0)){if(r.v==null)_rem.call(localStorage,k);else _set.call(localStorage,k,r.v);meta[k]=r.t||Date.now();if(!l||l.v!==r.v)changed=true}});applying=false;saveMeta();
+const merged=snapshot();const {error:e2}=await sb.from('progress').upsert({user_id:user.id,data:merged,updated_at:new Date().toISOString()});if(e2)throw e2;
+last=new Date().toLocaleString('pt-BR',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'});_set.call(localStorage,'rmsync-last',last);paint();
+if(changed&&first&&!sessionStorage.getItem('rmsync-rl')){sessionStorage.setItem('rmsync-rl','1');location.reload()}}catch(e){applying=false;paint('Não foi possível sincronizar agora. Tento de novo depois.')}}
+function schedule(){if(!user)return;clearTimeout(dirtyT);dirtyT=setTimeout(()=>sync(false),4000)}
+document.addEventListener('visibilitychange',()=>{if(!user)return;if(document.visibilityState==='hidden')sync(false);else sync(false)});
+/* botão e painel */
+const btn=document.createElement('button');btn.type='button';btn.id='syncbtn';btn.style.cssText='min-height:44px;padding:0 14px;border-radius:20px;border:1px solid rgba(255,255,255,.7);background:rgba(0,0,0,.25);color:#fff;font:600 14px Inter,sans-serif;cursor:pointer;backdrop-filter:blur(6px)';
+btn.onclick=()=>open();{const g=document.getElementById('goI')||document.getElementById('goE');(g?g.parentNode:document.body).appendChild(btn)}
+const pan=document.createElement('div');pan.id='syncpan';pan.setAttribute('role','dialog');pan.setAttribute('aria-label','Conta e sincronização');pan.style.cssText='position:fixed;z-index:40;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;padding:16px';document.body.appendChild(pan);
+let stage='email',email='',msg='';
+function paint(m){if(m!==undefined)msg=m;btn.textContent=user?'☁️ Sincronizado':'☁️ Entrar';btn.title=user?('Conta: '+user.email+(last?' · última sincronização '+last:'')):'Entrar para sincronizar o progresso';if(pan.style.display==='grid')render()}
+function open(){pan.style.display='grid';stage=user?'in':'email';msg='';render()}
+const F='display:block;width:100%;min-height:48px;font:17px Inter,sans-serif;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;margin:8px 0';
+function render(){const card=(h)=>`<div style="background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;width:min(420px,100%)"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font:600 20px Fraunces,serif">Conta</b><button type="button" data-sx="close" aria-label="Fechar" style="min-height:40px;min-width:40px;border:0;background:transparent;color:var(--ink);font-size:20px;cursor:pointer">✕</button></div>${h}${msg?`<p class="note" style="margin-top:10px">${msg}</p>`:''}</div>`;
+if(stage==='in')pan.innerHTML=card(`<p>Entrou como <b>${(user.email||'').replace(/</g,'&lt;')}</b>.</p><p class="note">Seu progresso é sincronizado sozinho entre os aparelhos onde você entrar com este e-mail.${last?' Última sincronização: '+last+'.':''}</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" type="button" data-sx="now">Sincronizar agora</button><button class="btn alt" type="button" data-sx="out">Sair</button></div>`);
+else if(stage==='code')pan.innerHTML=card(`<p>Enviamos um código para <b>${email.replace(/</g,'&lt;')}</b>. Digite o código do e-mail:</p><input id="sxcode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" style="${F};letter-spacing:.3em;text-align:center"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-sx="verify">Entrar</button><button class="btn alt" type="button" data-sx="back">Trocar e-mail</button></div>`);
+else pan.innerHTML=card(`<p>Entre com seu e-mail para guardar o progresso na nuvem e ver o mesmo progresso no iPhone, no iPad e no computador. Sem senha: você recebe um código por e-mail.</p><input id="sxmail" type="email" autocomplete="email" placeholder="seu@email.com" style="${F}"><button class="btn" type="button" data-sx="send">Receber código</button>`);
+const i=pan.querySelector('input');if(i)i.focus()}
+pan.addEventListener('click',async e=>{if(e.target===pan){pan.style.display='none';return}const b=e.target.closest('[data-sx]');if(!b)return;const a=b.dataset.sx;
+if(a==='close'){pan.style.display='none';return}
+if(!sb){msg='Sem conexão com o servidor. Verifique a internet.';render();return}
+b.disabled=true;
+try{if(a==='send'){email=(pan.querySelector('#sxmail').value||'').trim();if(!/^\S+@\S+\.\S+$/.test(email)){msg='Digite um e-mail válido.';}else{const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:true}});if(error)throw error;stage='code';msg=''}}
+else if(a==='verify'){const token=(pan.querySelector('#sxcode').value||'').replace(/\s/g,'');const {data,error}=await sb.auth.verifyOtp({email,token,type:'email'});if(error)throw error;user=data.user;stage='in';msg='Pronto! Sincronizando…';render();await sync(true)}
+else if(a==='back'){stage='email';msg=''}
+else if(a==='now'){msg='Sincronizando…';render();await sync(false);msg='Sincronizado.'}
+else if(a==='out'){await sync(false);await sb.auth.signOut();user=null;stage='email';msg='Você saiu. O progresso continua salvo neste aparelho.'}}
+catch(err){msg='Não deu certo: '+((err&&err.message)||'erro')+'. Confira e tente de novo.'}
+b.disabled=false;paint();render()});
+paint();init();
+})();
+</script>
+<script>if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>
